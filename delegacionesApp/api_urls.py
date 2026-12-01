@@ -6,7 +6,10 @@ from .api_views import (
     DelegacionDetalleAPI,
 )
 
-from .transaccion_api_views import RegistroConjuntoAPI
+from .transaccion_api_views import (
+    RegistroConjuntoAPI,
+    RegistroConjuntoDetalleAPI,
+)
 
 
 # =========================================================
@@ -15,40 +18,28 @@ from .transaccion_api_views import RegistroConjuntoAPI
 
 urlpatterns = [
 
-    # =====================================================
-    # LISTAR Y CREAR DELEGACIONES
-    #
-    # GET  /api/delegaciones/
-    # POST /api/delegaciones/
-    # =====================================================
-
+    # GET y POST de delegaciones
     path(
         "",
         DelegacionListaCrearAPI.as_view(),
         name="api_delegaciones_lista_crear"
     ),
 
-    # =====================================================
-    # REGISTRO CONJUNTO DE DELEGACION Y FUNCIONARIO
-    #
-    # POST /api/delegaciones/registro-conjunto/
-    # =====================================================
-
+    # GET y POST de registros conjuntos
     path(
         "registro-conjunto/",
         RegistroConjuntoAPI.as_view(),
         name="api_delegaciones_registro_conjunto"
     ),
 
-    # =====================================================
-    # CONSULTAR, MODIFICAR Y ELIMINAR DELEGACIONES
-    #
-    # GET    /api/delegaciones/<id>/
-    # PUT    /api/delegaciones/<id>/
-    # PATCH  /api/delegaciones/<id>/
-    # DELETE /api/delegaciones/<id>/
-    # =====================================================
+    # GET, PUT y DELETE de una transaccion
+    path(
+        "registro-conjunto/<int:pk>/",
+        RegistroConjuntoDetalleAPI.as_view(),
+        name="api_delegaciones_registro_conjunto_detalle"
+    ),
 
+    # GET, PUT, PATCH y DELETE de delegaciones
     path(
         "<int:pk>/",
         DelegacionDetalleAPI.as_view(),
