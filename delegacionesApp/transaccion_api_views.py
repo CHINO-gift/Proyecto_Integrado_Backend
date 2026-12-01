@@ -20,7 +20,10 @@ from .serializers import DelegacionSerializer
 from .transaccion_serializers import RegistroConjuntoSerializer
 
 from funcionariosApp.models import Funcionario
-from funcionariosApp.serializers import FuncionarioSerializer
+from funcionariosApp.serializers import (
+    FuncionarioSerializer,
+    FuncionarioLecturaLimitadaSerializer,
+)
 
 
 # =========================================================
@@ -28,6 +31,14 @@ from funcionariosApp.serializers import FuncionarioSerializer
 # =========================================================
 
 class PermisosRegistroConjuntoAPI(BasePermission):
+    """
+    Comprueba permisos sobre ambas entidades.
+
+    GET: view
+    POST: add
+    PUT: change
+    DELETE: delete
+    """
 
     message = (
         "No tienes permisos suficientes "
@@ -67,19 +78,12 @@ class PermisosRegistroConjuntoAPI(BasePermission):
 
 
 # =========================================================
-# SIGED EVA 4 - DATOS DE ACTUALIZACION CONJUNTA
+# SIGED EVA 4 - ENTRADA DE ACTUALIZACION
 # =========================================================
 
 class DelegacionActualizacionSerializer(
     serializers.Serializer
 ):
-    """
-    Valida la estructura JSON de entrada.
-
-    La validacion de unicidad se ejecuta despues
-    con DelegacionSerializer y su instancia real.
-    """
-
     nombre = serializers.CharField(max_length=100)
     sector = serializers.CharField(max_length=150)
     descripcion = serializers.CharField(
@@ -116,28 +120,85 @@ class ActualizacionConjuntaSerializer(
 
 
 # =========================================================
-# SIGED EVA 4 - SERIALIZERS DE RESPUESTA
+# SIGED EVA 4 - RESPUESTAS Y PROTECCION DE DATOS
 # =========================================================
 
-class ConsultaConjuntaSerializer(serializers.Serializer):
-    delegacion = DelegacionSerializer()
-    funcionarios = FuncionarioSerializer(many=True)
+class ConsultaConjuntaCompletaSerializer(
+    serializers.Serializer
+):
+    delegacion = DelegacionSerializer(read_only=True)
+    funcionarios = FuncionarioSerializer(
+        many=True,
+        read_only=True
+    )
+
+
+class ConsultaConjuntaLimitadaSerializer(
+    serializers.Serializer
+):
+    delegacion = DelegacionSerializer(read_only=True)
+    funcionarios = FuncionarioLecturaLimitadaSerializer(
+        many=True,
+        read_only=True
+    )
 
 
 class RegistroConjuntoRespuestaSerializer(
     serializers.Serializer
 ):
     mensaje = serializers.CharField()
-    delegacion = DelegacionSerializer()
-    funcionario = FuncionarioSerializer()
+    delegacion = DelegacionSerializer(read_only=True)
+    funcionario = FuncionarioSerializer(read_only=True)
 
 
 class MensajeErrorSerializer(serializers.Serializer):
     detail = serializers.CharField()
 
 
+def serializador_consulta_por_perfil(usuario):
+    """
+    Devuelve el serializer de consulta autorizado.
+
+    Usuarios con permiso de modificación:
+        información operacional completa.
+
+    Usuarios solamente con permiso de lectura:
+        información operacional restringida.
+
+    La restricción se aplica tanto al listado
+    como al detalle de transacciones.
+    """
+
+    if (
+        usuario.is_authenticated
+        and usuario.has_perm(
+            "funcionariosApp.change_funcionario"
+        )
+    ):
+        return ConsultaConjuntaCompletaSerializer
+
+    return ConsultaConjuntaLimitadaSerializer
+
+
+def datos_consulta_conjunta(delegacion):
+    """
+    Prepara una delegacion y sus funcionarios
+    para serializar con el perfil correspondiente.
+    """
+
+    return {
+        "delegacion": delegacion,
+        "funcionarios": list(
+            delegacion.funcionarios.all()
+        ),
+    }
+
+
 # =========================================================
-# SIGED EVA 4 - LISTADO Y REGISTRO CONJUNTO
+# SIGED EVA 4 - LISTAR Y REGISTRAR TRANSACCIONES
+#
+# GET  /api/delegaciones/registro-conjunto/
+# POST /api/delegaciones/registro-conjunto/
 # =========================================================
 
 class RegistroConjuntoAPI(APIView):
@@ -151,12 +212,17 @@ class RegistroConjuntoAPI(APIView):
         tags=["Transacciones"],
         summary="Consultar delegaciones y funcionarios",
         description=(
-            "Lista delegaciones con sus funcionarios "
-            "asociados. Requiere permisos de consulta "
-            "sobre ambas entidades."
+            "Devuelve las delegaciones con sus "
+            "funcionarios asociados. Los campos "
+            "de funcionarios se restringen según "
+            "los permisos del usuario autenticado. "
+            "Los usuarios de solo lectura no reciben "
+            "nombre, meta ni avance individual."
         ),
         responses={
-            200: ConsultaConjuntaSerializer(many=True),
+            200: ConsultaConjuntaCompletaSerializer(
+                many=True
+            ),
             401: MensajeErrorSerializer,
             403: MensajeErrorSerializer,
         },
@@ -168,17 +234,18 @@ class RegistroConjuntoAPI(APIView):
             .all()
         )
 
-        resultados = []
+        resultados = [
+            datos_consulta_conjunta(delegacion)
+            for delegacion in delegaciones
+        ]
 
-        for delegacion in delegaciones:
-            resultados.append({
-                "delegacion": delegacion,
-                "funcionarios": list(
-                    delegacion.funcionarios.all()
-                ),
-            })
+        clase_serializer = (
+            serializador_consulta_por_perfil(
+                request.user
+            )
+        )
 
-        serializer = ConsultaConjuntaSerializer(
+        serializer = clase_serializer(
             resultados,
             many=True
         )
@@ -193,7 +260,9 @@ class RegistroConjuntoAPI(APIView):
         summary="Registrar delegación y funcionario",
         description=(
             "Registra una delegación y su funcionario "
-            "inicial dentro de una transacción atómica."
+            "inicial dentro de una transacción atómica. "
+            "Requiere permisos de creación sobre "
+            "ambas entidades."
         ),
         request=RegistroConjuntoSerializer,
         responses={
@@ -232,7 +301,11 @@ class RegistroConjuntoAPI(APIView):
 
 
 # =========================================================
-# SIGED EVA 4 - DETALLE DE REGISTRO CONJUNTO
+# SIGED EVA 4 - DETALLE DE TRANSACCION
+#
+# GET    /api/delegaciones/registro-conjunto/<pk>/
+# PUT    /api/delegaciones/registro-conjunto/<pk>/
+# DELETE /api/delegaciones/registro-conjunto/<pk>/
 # =========================================================
 
 class RegistroConjuntoDetalleAPI(APIView):
@@ -244,9 +317,14 @@ class RegistroConjuntoDetalleAPI(APIView):
 
     @extend_schema(
         tags=["Transacciones"],
-        summary="Consultar una delegación con funcionarios",
+        summary="Consultar delegación con funcionarios",
+        description=(
+            "Consulta una delegación y sus funcionarios. "
+            "La información se filtra según los permisos "
+            "del usuario autenticado."
+        ),
         responses={
-            200: ConsultaConjuntaSerializer,
+            200: ConsultaConjuntaCompletaSerializer,
             401: MensajeErrorSerializer,
             403: MensajeErrorSerializer,
             404: MensajeErrorSerializer,
@@ -260,17 +338,18 @@ class RegistroConjuntoDetalleAPI(APIView):
             pk=pk
         )
 
-        datos = {
-            "delegacion": delegacion,
-            "funcionarios": list(
-                delegacion.funcionarios.all()
-            ),
-        }
+        clase_serializer = (
+            serializador_consulta_por_perfil(
+                request.user
+            )
+        )
 
-        serializer = ConsultaConjuntaSerializer(datos)
+        datos = datos_consulta_conjunta(
+            delegacion
+        )
 
         return Response(
-            serializer.data,
+            clase_serializer(datos).data,
             status=status.HTTP_200_OK
         )
 
@@ -278,14 +357,14 @@ class RegistroConjuntoDetalleAPI(APIView):
         tags=["Transacciones"],
         summary="Modificar delegación y funcionario",
         description=(
-            "Actualiza los datos de la delegación "
-            "y un funcionario asociado, identificado "
-            "por su ID. Ambas modificaciones "
-            "se realizan de forma atómica."
+            "Modifica una delegación y un funcionario "
+            "asociado identificado por su ID. "
+            "Las modificaciones se realizan "
+            "dentro de una transacción atómica."
         ),
         request=ActualizacionConjuntaSerializer,
         responses={
-            200: ConsultaConjuntaSerializer,
+            200: ConsultaConjuntaCompletaSerializer,
             400: OpenApiResponse(
                 description="Datos inválidos."
             ),
@@ -309,7 +388,9 @@ class RegistroConjuntoDetalleAPI(APIView):
             entrada.validated_data["funcionario"]
         )
 
-        funcionario_id = datos_funcionario.pop("id")
+        funcionario_id = datos_funcionario.pop(
+            "id"
+        )
 
         with transaction.atomic():
             delegacion = get_object_or_404(
@@ -323,8 +404,6 @@ class RegistroConjuntoDetalleAPI(APIView):
                 delegacion=delegacion
             )
 
-            # Importante: pasar la instancia evita
-            # rechazar el nombre actual como duplicado.
             serializer_delegacion = DelegacionSerializer(
                 delegacion,
                 data=datos_delegacion
@@ -338,7 +417,6 @@ class RegistroConjuntoDetalleAPI(APIView):
                 }
             )
 
-            # Validar ambas entidades antes de guardar.
             serializer_delegacion.is_valid(
                 raise_exception=True
             )
@@ -348,25 +426,22 @@ class RegistroConjuntoDetalleAPI(APIView):
             )
 
             delegacion = serializer_delegacion.save()
-            funcionario = serializer_funcionario.save()
+            serializer_funcionario.save()
 
-        # Mostrar todos los funcionarios asociados,
-        # no solamente el que fue modificado.
         delegacion = (
             Delegacion.objects
             .prefetch_related("funcionarios")
             .get(pk=delegacion.pk)
         )
 
-        datos = {
-            "delegacion": delegacion,
-            "funcionarios": list(
-                delegacion.funcionarios.all()
-            ),
-        }
+        datos = datos_consulta_conjunta(
+            delegacion
+        )
 
         return Response(
-            ConsultaConjuntaSerializer(datos).data,
+            ConsultaConjuntaCompletaSerializer(
+                datos
+            ).data,
             status=status.HTTP_200_OK
         )
 
@@ -375,9 +450,9 @@ class RegistroConjuntoDetalleAPI(APIView):
         summary="Eliminar registro conjunto",
         description=(
             "Elimina una delegación y su único "
-            "funcionario asociado. Si existen cero "
-            "o varios funcionarios, rechaza "
-            "la operación para proteger los datos."
+            "funcionario asociado cuando existe "
+            "exactamente uno. Rechaza la operación "
+            "si tiene cero o varios funcionarios."
         ),
         responses={
             204: OpenApiResponse(
