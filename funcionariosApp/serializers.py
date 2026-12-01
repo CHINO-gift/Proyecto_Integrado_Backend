@@ -6,20 +6,19 @@ from .models import Funcionario
 
 
 # =========================================================
-# SIGED EVA 4 - SERIALIZER DE FUNCIONARIOS
+# SIGED EVA 4 - SERIALIZER COMPLETO DE FUNCIONARIOS
 # =========================================================
 
 class FuncionarioSerializer(serializers.ModelSerializer):
     """
-    Serializador del mantenedor API RESTful de Funcionarios.
+    Serializer completo para usuarios autorizados.
 
     Permite:
-    - Convertir funcionarios a formato JSON.
-    - Validar datos recibidos mediante POST, PUT y PATCH.
-    - Comprobar la existencia de la delegacion asignada.
-    - Impedir valores negativos en meta y avance.
-    - Impedir que el avance supere la meta.
-    - Mostrar porcentaje y estado como campos calculados.
+    - Consultar todos los campos operacionales.
+    - Crear, modificar y validar funcionarios.
+    - Comprobar la existencia de la delegacion.
+    - Impedir valores negativos.
+    - Impedir que avance supere meta.
     """
 
     delegacion = serializers.PrimaryKeyRelatedField(
@@ -77,10 +76,6 @@ class FuncionarioSerializer(serializers.ModelSerializer):
             },
         }
 
-    # =====================================================
-    # VALIDAR NOMBRE
-    # =====================================================
-
     def validate_nombre(self, value):
         nombre = value.strip()
 
@@ -90,10 +85,6 @@ class FuncionarioSerializer(serializers.ModelSerializer):
             )
 
         return nombre
-
-    # =====================================================
-    # VALIDAR CARGO
-    # =====================================================
 
     def validate_cargo(self, value):
         cargo = value.strip()
@@ -105,19 +96,7 @@ class FuncionarioSerializer(serializers.ModelSerializer):
 
         return cargo
 
-    # =====================================================
-    # VALIDAR META Y AVANCE
-    # =====================================================
-
     def validate(self, attrs):
-        """
-        Valida los valores efectivos considerando tambien
-        los datos existentes del funcionario.
-
-        Esto permite comprobar correctamente las
-        modificaciones parciales realizadas mediante PATCH.
-        """
-
         instancia = self.instance
 
         meta = attrs.get(
@@ -149,3 +128,45 @@ class FuncionarioSerializer(serializers.ModelSerializer):
             })
 
         return attrs
+
+
+# =========================================================
+# SIGED EVA 4 - SERIALIZER DE LECTURA RESTRINGIDA
+# =========================================================
+
+class FuncionarioLecturaLimitadaSerializer(
+    serializers.ModelSerializer
+):
+    """
+    Entrega solamente informacion operacional
+    autorizada para usuarios de privilegios minimos.
+
+    No expone:
+    - Nombre del funcionario.
+    - Meta individual.
+    - Avance individual.
+
+    Tampoco incorpora contrasenas, tokens JWT
+    ni otros datos internos del sistema.
+    """
+
+    porcentaje = serializers.IntegerField(
+        read_only=True
+    )
+
+    estado = serializers.CharField(
+        read_only=True
+    )
+
+    class Meta:
+        model = Funcionario
+
+        fields = [
+            "id",
+            "cargo",
+            "delegacion",
+            "porcentaje",
+            "estado",
+        ]
+
+        read_only_fields = fields
